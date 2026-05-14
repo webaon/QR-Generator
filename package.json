@@ -1,0 +1,13 @@
+{
+  "name": "enterprise-qr-platform",
+  "private": true,
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev": "echo 'wire turbo dev here'",
+    "build": "echo 'wire turbo build here'",
+    "lint": "echo 'wire eslint here'",
+    "typecheck": "echo 'wire tsc here'",
+    "test": "echo 'wire tests here'",
+    "db:push": "echo 'wire prisma db push here'"
+  }
+}
