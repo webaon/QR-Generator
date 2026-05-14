@@ -1,0 +1,340 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RoleName {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+  BILLING_MANAGER
+}
+
+enum QRType {
+  URL
+  WIFI
+  VCARD
+  EMAIL
+  SMS
+  PHONE
+  PDF
+  EVENT
+  APP_DOWNLOAD
+  SOCIAL_LINKS
+  MENU
+  LANDING_PAGE
+}
+
+enum QRStatus {
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+  BUSINESS
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  INCOMPLETE
+}
+
+model User {
+  id              String      @id @default(cuid())
+  email           String      @unique
+  name            String?
+  avatarUrl       String?
+  passwordHash    String?
+  isSuspended     Boolean     @default(false)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  memberships     Member[]
+  invitesSent     Invite[]    @relation("InviteSender")
+  apiKeys         ApiKey[]
+  auditLogs       AuditLog[]
+}
+
+model Organization {
+  id                    String         @id @default(cuid())
+  name                  String
+  slug                  String         @unique
+  ownerId               String
+  owner                 User           @relation(fields: [ownerId], references: [id])
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  workspaces            Workspace[]
+  members               Member[]
+  roles                 Role[]
+  qrcodes               QRCode[]
+  campaigns             Campaign[]
+  subscriptions         Subscription[]
+  invoices              Invoice[]
+  apiKeys               ApiKey[]
+  webhooks              Webhook[]
+  landingPages          LandingPage[]
+  assets                Asset[]
+  auditLogs             AuditLog[]
+
+  @@index([ownerId])
+}
+
+model Workspace {
+  id              String        @id @default(cuid())
+  organizationId  String
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name            String
+  slug            String
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  qrcodes         QRCode[]
+  campaigns       Campaign[]
+  landingPages    LandingPage[]
+
+  @@unique([organizationId, slug])
+  @@index([organizationId])
+}
+
+model Member {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId          String
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  roleId          String
+  role            Role         @relation(fields: [roleId], references: [id])
+  createdAt       DateTime     @default(now())
+
+  @@unique([organizationId, userId])
+  @@index([organizationId, roleId])
+}
+
+model Role {
+  id              String        @id @default(cuid())
+  organizationId  String
+  organization    Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name            RoleName
+  permissions     Json
+  isSystem        Boolean       @default(true)
+  members         Member[]
+
+  @@unique([organizationId, name])
+}
+
+model Invite {
+  id              String      @id @default(cuid())
+  organizationId  String
+  email           String
+  roleId          String
+  token           String      @unique
+  expiresAt       DateTime
+  sentById        String
+  sentBy          User        @relation("InviteSender", fields: [sentById], references: [id])
+  createdAt       DateTime    @default(now())
+
+  @@index([organizationId, email])
+}
+
+model QRCode {
+  id                 String      @id @default(cuid())
+  organizationId     String
+  workspaceId        String?
+  campaignId         String?
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace          Workspace?   @relation(fields: [workspaceId], references: [id])
+  campaign           Campaign?    @relation(fields: [campaignId], references: [id])
+  type               QRType
+  status             QRStatus    @default(ACTIVE)
+  name               String
+  slug               String      @unique
+  isDynamic          Boolean     @default(true)
+  destinationUrl     String
+  fallbackUrl        String?
+  rules              Json?
+  payload            Json
+  styleConfig        Json
+  svgUrl             String?
+  pngUrl             String?
+  pdfUrl             String?
+  passwordHash       String?
+  expiresAt          DateTime?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  scans              QRScan[]
+
+  @@index([organizationId, workspaceId])
+  @@index([campaignId])
+  @@index([status, expiresAt])
+}
+
+model QRScan {
+  id               BigInt      @id @default(autoincrement())
+  qrCodeId         String
+  qrCode           QRCode      @relation(fields: [qrCodeId], references: [id], onDelete: Cascade)
+  scannedAt        DateTime    @default(now())
+  ipHash           String
+  userAgent        String?
+  country          String?
+  city             String?
+  deviceType       String?
+  browser          String?
+  referrer         String?
+  utmSource        String?
+  utmMedium        String?
+  utmCampaign      String?
+  isUnique         Boolean     @default(false)
+
+  @@index([qrCodeId, scannedAt])
+  @@index([country, scannedAt])
+}
+
+model Campaign {
+  id               String       @id @default(cuid())
+  organizationId   String
+  workspaceId      String?
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace        Workspace?   @relation(fields: [workspaceId], references: [id])
+  name             String
+  utmConfig        Json?
+  startsAt         DateTime?
+  endsAt           DateTime?
+  createdAt        DateTime     @default(now())
+
+  qrcodes          QRCode[]
+
+  @@index([organizationId, workspaceId])
+}
+
+model AnalyticsRollup {
+  id               BigInt       @id @default(autoincrement())
+  organizationId   String
+  qrCodeId         String
+  bucketStart      DateTime
+  bucketGranularity String
+  totals           Json
+
+  @@unique([qrCodeId, bucketStart, bucketGranularity])
+  @@index([organizationId, bucketStart])
+}
+
+model Subscription {
+  id                 String              @id @default(cuid())
+  organizationId     String
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan               SubscriptionPlan
+  status             SubscriptionStatus
+  stripeCustomerId   String              @unique
+  stripeSubscriptionId String?           @unique
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  trialEndsAt        DateTime?
+  cancelAtPeriodEnd  Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+
+  @@index([organizationId, status])
+}
+
+model Invoice {
+  id                 String        @id @default(cuid())
+  organizationId     String
+  organization       Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  stripeInvoiceId    String        @unique
+  amountDue          Int
+  amountPaid         Int
+  currency           String
+  hostedInvoiceUrl   String?
+  issuedAt           DateTime
+  paidAt             DateTime?
+
+  @@index([organizationId, issuedAt])
+}
+
+model ApiKey {
+  id                 String       @id @default(cuid())
+  organizationId     String
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId             String
+  user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name               String
+  prefix             String
+  keyHash            String
+  lastUsedAt         DateTime?
+  revokedAt          DateTime?
+  createdAt          DateTime     @default(now())
+
+  @@index([organizationId, revokedAt])
+}
+
+model Webhook {
+  id                String        @id @default(cuid())
+  organizationId    String
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  url               String
+  events            String[]
+  secretHash        String
+  isActive          Boolean       @default(true)
+  createdAt         DateTime      @default(now())
+}
+
+model LandingPage {
+  id                String        @id @default(cuid())
+  organizationId    String
+  workspaceId       String?
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspace         Workspace?    @relation(fields: [workspaceId], references: [id])
+  title             String
+  slug              String
+  blocks            Json
+  theme             Json
+  seo               Json?
+  publishedAt       DateTime?
+  createdAt         DateTime      @default(now())
+
+  @@unique([organizationId, slug])
+}
+
+model Asset {
+  id                String        @id @default(cuid())
+  organizationId    String
+  organization      Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  key               String        @unique
+  mimeType          String
+  sizeBytes         Int
+  checksumSha256    String
+  uploadedById      String?
+  createdAt         DateTime      @default(now())
+
+  @@index([organizationId, createdAt])
+}
+
+model AuditLog {
+  id                BigInt        @id @default(autoincrement())
+  organizationId    String?
+  organization      Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  userId            String?
+  user              User?         @relation(fields: [userId], references: [id], onDelete: SetNull)
+  action            String
+  resourceType      String
+  resourceId        String?
+  metadata          Json?
+  ipHash            String?
+  createdAt         DateTime      @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([userId, createdAt])
+}
